@@ -146,4 +146,21 @@ class DownloadXCoreTests {
             clearDash.segmentUrls
         )
     }
+
+    @Test
+    fun `system audio mixer combines and clamps stereo pcm safely`() {
+        val stereo = ByteArray(4) // 1 stereo frame: L=30000, R=-30000
+        java.nio.ByteBuffer.wrap(stereo).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().apply {
+            put(0, 30000)
+            put(1, -30000)
+        }
+        val mono = ByteArray(2) // 1 mono sample: +10000 (clips positive L, softens R)
+        java.nio.ByteBuffer.wrap(mono).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(0, 10000)
+
+        com.example.service.SystemAudioCapturer.mixMonoMicIntoStereoPcm(stereo, 4, mono, 2)
+
+        val out = java.nio.ByteBuffer.wrap(stereo).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+        assertEquals(Short.MAX_VALUE, out.get(0))
+        assertEquals((-20000).toShort(), out.get(1))
+    }
 }

@@ -11,8 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +36,7 @@ import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.CircularProgressIndicator
@@ -63,6 +63,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -81,6 +82,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -109,12 +111,12 @@ fun UltraHdPlayerDialog(
     val colors = LocalDownloadXColors.current
     val context = LocalContext.current
 
-    val player = remember(source.uri) {
+    val (player, trackSelector) = remember(source.uri) {
         val renderersFactory = DefaultRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
 
-        val trackSelector = DefaultTrackSelector(context).apply {
+        val selector = DefaultTrackSelector(context).apply {
             parameters = buildUponParameters()
                 .setMaxVideoSize(3840, 2160)
                 .setMaxVideoFrameRate(60)
@@ -128,8 +130,8 @@ fun UltraHdPlayerDialog(
             .setBufferDurationsMs(12_000, 45_000, 1_500, 3_000)
             .build()
 
-        ExoPlayer.Builder(context, renderersFactory)
-            .setTrackSelector(trackSelector)
+        val exo = ExoPlayer.Builder(context, renderersFactory)
+            .setTrackSelector(selector)
             .setLoadControl(loadControl)
             .build()
             .apply {
@@ -138,6 +140,7 @@ fun UltraHdPlayerDialog(
                 prepare()
                 playWhenReady = true
             }
+        exo to selector
     }
 
     var isPlaying by remember { mutableStateOf(true) }
@@ -151,11 +154,22 @@ fun UltraHdPlayerDialog(
     var isMuted by remember { mutableStateOf(false) }
     var isFullscreen by remember { mutableStateOf(false) }
     var showOverlay by remember { mutableStateOf(true) }
+    var showTracksSheet by remember { mutableStateOf(false) }
+    var tracksSnapshot by remember { mutableStateOf(PlayerTracksSnapshot()) }
+    var doubleTapFeedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var doubleTapNonce by remember { mutableIntStateOf(0) }
     var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     var videoWidth by remember { mutableIntStateOf(0) }
     var videoHeight by remember { mutableIntStateOf(0) }
     var codecLabel by remember { mutableStateOf("HW") }
     var errorText by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(doubleTapNonce) {
+        if (doubleTapNonce > 0) {
+            delay(650L)
+            doubleTapFeedback = null
+        }
+    }
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
@@ -165,6 +179,10 @@ fun UltraHdPlayerDialog(
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 isBuffering = playbackState == Player.STATE_BUFFERING
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                tracksSnapshot = extractPlayerTracks(tracks, trackSelector.parameters)
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -249,10 +267,25 @@ fun UltraHdPlayerDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) { showOverlay = !showOverlay }
+                .pointerInput(player) {
+                    detectTapGestures(
+                        onTap = { showOverlay = !showOverlay },
+                        onDoubleTap = { offset ->
+                            val isLeft = offset.x < size.width / 2f
+                            if (isLeft) {
+                                player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L))
+                                doubleTapFeedback = "-10s" to true
+                            } else {
+                                val next = (player.currentPosition + 10_000L).let { target ->
+                                    if (durationMs > 1L) target.coerceAtMost(durationMs) else target
+                                }
+                                player.seekTo(next)
+                                doubleTapFeedback = "+10s" to false
+                            }
+                            doubleTapNonce++
+                        }
+                    )
+                }
         ) {
             if (source.isVideo) {
                 AndroidView(
@@ -311,6 +344,31 @@ fun UltraHdPlayerDialog(
                     color = colors.botanicalEmerald,
                     modifier = Modifier.align(Alignment.Center)
                 )
+            }
+
+            doubleTapFeedback?.let { (label, isLeft) ->
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = Color.Black.copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, colors.botanicalEmerald.copy(alpha = 0.65f)),
+                    modifier = Modifier
+                        .align(if (isLeft) Alignment.CenterStart else Alignment.CenterEnd)
+                        .padding(horizontal = 36.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (isLeft) Icons.Rounded.Replay10 else Icons.Rounded.Forward10,
+                            contentDescription = null,
+                            tint = colors.botanicalEmerald,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(label, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                    }
+                }
             }
 
             errorText?.let { err ->
@@ -385,6 +443,15 @@ fun UltraHdPlayerDialog(
                         }
 
                         if (source.isVideo) {
+                            IconButton(
+                                onClick = {
+                                    tracksSnapshot = extractPlayerTracks(player.currentTracks, trackSelector.parameters)
+                                    showTracksSheet = true
+                                },
+                                modifier = Modifier.testTag("player_tracks_button")
+                            ) {
+                                Icon(Icons.Rounded.Tune, contentDescription = "Quality and tracks", tint = colors.botanicalEmerald)
+                            }
                             IconButton(
                                 onClick = {
                                     resizeMode = when (resizeMode) {
@@ -548,6 +615,17 @@ fun UltraHdPlayerDialog(
                     }
                 }
             }
+        }
+
+        if (showTracksSheet) {
+            PlayerTrackPickerSheet(
+                snapshot = tracksSnapshot,
+                trackSelector = trackSelector,
+                onDismiss = {
+                    tracksSnapshot = extractPlayerTracks(player.currentTracks, trackSelector.parameters)
+                    showTracksSheet = false
+                }
+            )
         }
     }
 }

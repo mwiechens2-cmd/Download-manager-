@@ -25,7 +25,7 @@ data class DetectedMediaCandidate(
 
 data class BrowserTab(
     val id: String = UUID.randomUUID().toString(),
-    val title: String = "New Tab",
+    val title: String = "Speed Dial",
     val url: String = DEFAULT_HOME_URL,
     val progress: Int = 0,
     val isLoading: Boolean = false,
@@ -34,7 +34,8 @@ data class BrowserTab(
     val detectedMedia: List<DetectedMediaCandidate> = emptyList()
 ) {
     companion object {
-        const val DEFAULT_HOME_URL = "https://archive.org/details/movies"
+        const val SPEED_DIAL_URL = "downloadx://home"
+        const val DEFAULT_HOME_URL = SPEED_DIAL_URL
     }
 }
 
@@ -100,13 +101,47 @@ class BrowserViewModel(private val repository: DownloadXRepository) : ViewModel(
 
     fun resolveInputUrl(rawInput: String): String {
         val trimmed = rawInput.trim()
-        if (trimmed.isEmpty()) return BrowserTab.DEFAULT_HOME_URL
+        if (trimmed.isEmpty()) return BrowserTab.SPEED_DIAL_URL
+        if (trimmed == BrowserTab.SPEED_DIAL_URL) return BrowserTab.SPEED_DIAL_URL
         val hasScheme = trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true)
         if (hasScheme) return trimmed
         return if (trimmed.contains('.') && !trimmed.contains(' ')) {
             "https://$trimmed"
         } else {
             "https://duckduckgo.com/?q=${java.net.URLEncoder.encode(trimmed, "UTF-8")}"
+        }
+    }
+
+    fun openSpeedDial(tabId: String) {
+        tabsFlow.update { list ->
+            list.map { tab ->
+                if (tab.id != tabId) tab
+                else tab.copy(
+                    url = BrowserTab.SPEED_DIAL_URL,
+                    title = "Speed Dial",
+                    progress = 0,
+                    isLoading = false,
+                    detectedMedia = emptyList()
+                )
+            }
+        }
+    }
+
+    fun prepareNavigation(tabId: String, targetUrl: String) {
+        if (targetUrl == BrowserTab.SPEED_DIAL_URL) {
+            openSpeedDial(tabId)
+            return
+        }
+        tabsFlow.update { list ->
+            list.map { tab ->
+                if (tab.id != tabId) tab
+                else tab.copy(
+                    url = targetUrl,
+                    isLoading = true,
+                    progress = 10,
+                    detectedMedia = emptyList()
+                )
+            }
         }
     }
 
@@ -162,6 +197,7 @@ class BrowserViewModel(private val repository: DownloadXRepository) : ViewModel(
 
     fun toggleCurrentBookmark() {
         val active = uiState.value.activeTab
+        if (active.url == BrowserTab.SPEED_DIAL_URL) return
         val isSaved = uiState.value.isCurrentBookmarked
         viewModelScope.launch {
             repository.toggleBookmark(active.title, active.url, isSaved)

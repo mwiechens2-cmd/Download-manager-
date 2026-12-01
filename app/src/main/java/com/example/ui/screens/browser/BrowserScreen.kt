@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
@@ -111,7 +112,10 @@ fun BrowserScreen(
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
 
-    var addressText by remember(state.activeTabId) { mutableStateOf(state.activeTab.url) }
+    val isSpeedDial = state.activeTab.url == BrowserTab.SPEED_DIAL_URL
+    var addressText by remember(state.activeTabId) {
+        mutableStateOf(if (state.activeTab.url == BrowserTab.SPEED_DIAL_URL) "" else state.activeTab.url)
+    }
     var showTabsSheet by remember { mutableStateOf(false) }
     var showBookmarksSheet by remember { mutableStateOf(false) }
     var showMediaSheet by remember { mutableStateOf(false) }
@@ -119,7 +123,7 @@ fun BrowserScreen(
     val webViews = remember { mutableStateMapOf<String, WebView>() }
 
     LaunchedEffect(state.activeTab.url) {
-        addressText = state.activeTab.url
+        addressText = if (state.activeTab.url == BrowserTab.SPEED_DIAL_URL) "" else state.activeTab.url
     }
 
     // Cleanup WebViews when tabs are closed
@@ -140,7 +144,17 @@ fun BrowserScreen(
     }
 
     val activeWebView = webViews[state.activeTab.id]
-    BackHandler(enabled = state.activeTab.canGoBack) {
+
+    fun navigateActiveTab(rawOrUrl: String) {
+        focusManager.clearFocus()
+        val target = viewModel.resolveInputUrl(rawOrUrl)
+        viewModel.prepareNavigation(state.activeTab.id, target)
+        if (target != BrowserTab.SPEED_DIAL_URL) {
+            webViews[state.activeTab.id]?.loadUrl(target)
+        }
+    }
+
+    BackHandler(enabled = !isSpeedDial && state.activeTab.canGoBack) {
         activeWebView?.goBack()
     }
 
@@ -177,33 +191,45 @@ fun BrowserScreen(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    BasicTextField(
-                        value = addressText,
-                        onValueChange = { addressText = it },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
-                        cursorBrush = SolidColor(colors.cyanAccent),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                        keyboardActions = KeyboardActions(
-                            onGo = {
-                                focusManager.clearFocus()
-                                val target = viewModel.resolveInputUrl(addressText)
-                                activeWebView?.loadUrl(target)
-                            }
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("browser_address_input")
-                    )
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (addressText.isEmpty()) {
+                            Text(
+                                text = "Search DuckDuckGo or paste URL...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        BasicTextField(
+                            value = addressText,
+                            onValueChange = { addressText = it },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
+                            cursorBrush = SolidColor(colors.cyanAccent),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                            keyboardActions = KeyboardActions(
+                                onGo = { navigateActiveTab(addressText) }
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("browser_address_input")
+                        )
+                    }
 
                     IconButton(
                         onClick = { viewModel.toggleCurrentBookmark() },
+                        enabled = !isSpeedDial,
                         modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                     ) {
                         Icon(
-                            imageVector = if (state.isCurrentBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                            imageVector = if (state.isCurrentBookmarked && !isSpeedDial) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                             contentDescription = "Toggle bookmark",
-                            tint = if (state.isCurrentBookmarked) colors.cyanAccent else colors.textSecondary,
+                            tint = when {
+                                isSpeedDial -> colors.textMuted
+                                state.isCurrentBookmarked -> colors.cyanAccent
+                                else -> colors.textSecondary
+                            },
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -254,35 +280,51 @@ fun BrowserScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
                             onClick = { activeWebView?.goBack() },
-                            enabled = state.activeTab.canGoBack
+                            enabled = !isSpeedDial && state.activeTab.canGoBack
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                 contentDescription = "Back",
-                                tint = if (state.activeTab.canGoBack) colors.textPrimary else colors.textMuted,
+                                tint = if (!isSpeedDial && state.activeTab.canGoBack) colors.textPrimary else colors.textMuted,
                                 modifier = Modifier.size(19.dp)
                             )
                         }
                         IconButton(
                             onClick = { activeWebView?.goForward() },
-                            enabled = state.activeTab.canGoForward
+                            enabled = !isSpeedDial && state.activeTab.canGoForward
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                                 contentDescription = "Forward",
-                                tint = if (state.activeTab.canGoForward) colors.textPrimary else colors.textMuted,
+                                tint = if (!isSpeedDial && state.activeTab.canGoForward) colors.textPrimary else colors.textMuted,
                                 modifier = Modifier.size(19.dp)
                             )
                         }
                         IconButton(
-                            onClick = { activeWebView?.reload() }
+                            onClick = {
+                                if (isSpeedDial) viewModel.openSpeedDial(state.activeTab.id)
+                                else activeWebView?.reload()
+                            }
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Refresh",
-                                tint = colors.textPrimary,
+                                imageVector = if (isSpeedDial) Icons.Rounded.Home else Icons.Rounded.Refresh,
+                                contentDescription = if (isSpeedDial) "Speed Dial Home" else "Refresh",
+                                tint = if (isSpeedDial) colors.botanicalEmerald else colors.textPrimary,
                                 modifier = Modifier.size(19.dp)
                             )
+                        }
+                        if (!isSpeedDial) {
+                            IconButton(
+                                onClick = { viewModel.openSpeedDial(state.activeTab.id) },
+                                modifier = Modifier.testTag("browser_home_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Home,
+                                    contentDescription = "Speed Dial Home",
+                                    tint = colors.botanicalEmerald,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
                         }
                         IconButton(
                             onClick = { showBookmarksSheet = true }
@@ -295,6 +337,7 @@ fun BrowserScreen(
                             )
                         }
                         IconButton(
+                            enabled = !isSpeedDial,
                             onClick = {
                                 runCatching {
                                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
@@ -308,7 +351,7 @@ fun BrowserScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Share,
                                 contentDescription = "Share URL",
-                                tint = colors.textSecondary,
+                                tint = if (isSpeedDial) colors.textMuted else colors.textSecondary,
                                 modifier = Modifier.size(19.dp)
                             )
                         }
@@ -364,7 +407,7 @@ fun BrowserScreen(
             }
         }
 
-        // Live WebView Surface (FrameLayout host keeps each tab's WebView live across tab switches)
+        // Speed Dial Start Page or Live WebView Surface
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -373,43 +416,51 @@ fun BrowserScreen(
                 .clip(RoundedCornerShape(20.dp))
                 .border(1.dp, colors.glassBorder, RoundedCornerShape(20.dp))
         ) {
-            val currentTabId = state.activeTab.id
-            val currentTabUrl = state.activeTab.url
-            AndroidView(
-                factory = { ctx ->
-                    android.widget.FrameLayout(ctx).apply {
-                        layoutParams = ViewGroup.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT
-                        )
-                    }
-                },
-                update = { container ->
-                    val targetWebView = webViews.getOrPut(currentTabId) {
-                        createConfiguredWebView(
-                            ctx = container.context,
-                            tabId = currentTabId,
-                            initialUrl = currentTabUrl,
-                            viewModel = viewModel,
-                            onDownloadIntercepted = { url, name ->
-                                onRequestDownloadUrl(url, name)
-                            }
-                        )
-                    }
-                    if (container.childCount != 1 || container.getChildAt(0) !== targetWebView) {
-                        (targetWebView.parent as? ViewGroup)?.removeView(targetWebView)
-                        container.removeAllViews()
-                        container.addView(
-                            targetWebView,
-                            ViewGroup.LayoutParams(
+            if (isSpeedDial) {
+                BrowserSpeedDial(
+                    bookmarks = state.bookmarks,
+                    onNavigate = { targetUrl -> navigateActiveTab(targetUrl) },
+                    onRemoveBookmark = { viewModel.removeBookmark(it) }
+                )
+            } else {
+                val currentTabId = state.activeTab.id
+                val currentTabUrl = state.activeTab.url
+                AndroidView(
+                    factory = { ctx ->
+                        android.widget.FrameLayout(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.MATCH_PARENT
                             )
-                        )
-                    }
-                },
-                modifier = Modifier.fillMaxSize()
-            )
+                        }
+                    },
+                    update = { container ->
+                        val targetWebView = webViews.getOrPut(currentTabId) {
+                            createConfiguredWebView(
+                                ctx = container.context,
+                                tabId = currentTabId,
+                                initialUrl = currentTabUrl,
+                                viewModel = viewModel,
+                                onDownloadIntercepted = { url, name ->
+                                    onRequestDownloadUrl(url, name)
+                                }
+                            )
+                        }
+                        if (container.childCount != 1 || container.getChildAt(0) !== targetWebView) {
+                            (targetWebView.parent as? ViewGroup)?.removeView(targetWebView)
+                            container.removeAllViews()
+                            container.addView(
+                                targetWebView,
+                                ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
     }
 
@@ -521,8 +572,8 @@ fun BrowserScreen(
                         items(state.bookmarks, key = { it.id }) { bm ->
                             GlassCard(
                                 onClick = {
-                                    activeWebView?.loadUrl(bm.url)
                                     showBookmarksSheet = false
+                                    navigateActiveTab(bm.url)
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {

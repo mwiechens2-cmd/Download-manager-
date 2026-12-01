@@ -175,8 +175,12 @@ class ScreenRecordService : Service() {
                 MediaRecorder()
             }
 
+            val useExternalSystemCapture = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                (audioSource == RecorderAudioSource.SYSTEM_AUDIO || audioSource == RecorderAudioSource.MIC_AND_SYSTEM) &&
+                projection != null
+
             val useMicInRecorder = audioSource == RecorderAudioSource.MICROPHONE ||
-                audioSource == RecorderAudioSource.MIC_AND_SYSTEM
+                (audioSource == RecorderAudioSource.MIC_AND_SYSTEM && !useExternalSystemCapture)
 
             if (useMicInRecorder) {
                 recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
@@ -209,18 +213,17 @@ class ScreenRecordService : Service() {
             mediaRecorder = recorder
             recorder.start()
 
-            // Optional Android 10+ AudioPlaybackCapture companion track when System Audio is selected
+            // Optional Android 10+ AudioPlaybackCapture track (muxed into single MP4 on stop)
             var infoMsg: String? = null
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-                (audioSource == RecorderAudioSource.SYSTEM_AUDIO || audioSource == RecorderAudioSource.MIC_AND_SYSTEM) &&
-                projection != null
-            ) {
-                val sysFile = storage.createUniqueTargetFile(
-                    storage.getRecordingsDirectory(),
-                    "DownloadX_SysAudio_$stamp.m4a"
-                )
+            if (useExternalSystemCapture && projection != null) {
+                val sysFile = File(storage.getRecordingsDirectory(), ".tmp_sysaudio_$stamp.m4a")
                 systemAudioTempFile = sysFile
-                systemAudioJob = SystemAudioCapturer.startCapture(scope, projection, sysFile)
+                systemAudioJob = SystemAudioCapturer.startCapture(
+                    scope = scope,
+                    projection = projection,
+                    destM4a = sysFile,
+                    mixMicrophone = audioSource == RecorderAudioSource.MIC_AND_SYSTEM
+                )
                 infoMsg = "System audio capture active where permitted by source apps."
             } else if (audioSource == RecorderAudioSource.SYSTEM_AUDIO && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
                 infoMsg = "System audio capture requires Android 10+."
@@ -277,53 +280,50 @@ class ScreenRecordService : Service() {
         val container = (applicationContext as DownloadXApplication).container
         val settings = container.settingsDataStore.settingsFlow.first()
 
+        var finalVideoFile = savedFile
+        var muxedAudio = false
+        if (savedFile != null && savedFile.exists() && sysAudioFile != null && sysAudioFile.exists()) {
+            val mergedTemp = File(savedFile.parentFile, ".tmp_mux_${savedFile.name}")
+            val muxSuccess = Mp4TrackMuxer.muxVideoAndAudio(savedFile, sysAudioFile, mergedTemp)
+            if (muxSuccess && mergedTemp.exists() && mergedTemp.length() > 0L) {
+                savedFile.delete()
+                if (mergedTemp.renameTo(savedFile)) {
+                    finalVideoFile = savedFile
+                } else {
+                    finalVideoFile = mergedTemp
+                }
+                muxedAudio = true
+            } else {
+                mergedTemp.delete()
+            }
+            sysAudioFile.delete()
+        } else {
+            sysAudioFile?.delete()
+        }
+
         var savedName: String? = null
-        if (savedFile != null && savedFile.exists() && savedFile.length() > 0L) {
+        if (finalVideoFile != null && finalVideoFile.exists() && finalVideoFile.length() > 0L) {
             val publishedUri = container.storageManager.publishToSystemMediaOrSaf(
-                sourceFile = savedFile,
-                fileName = savedFile.name,
+                sourceFile = finalVideoFile,
+                fileName = finalVideoFile.name,
                 mimeType = "video/mp4",
                 category = DownloadCategory.VIDEO,
                 safTreeUriString = settings.defaultDirectoryUri
             )
-            val durationMs = container.storageManager.probeMediaDurationMillis(savedFile)
+            val durationMs = container.storageManager.probeMediaDurationMillis(finalVideoFile)
             container.database.mediaDao().insert(
                 MediaItemEntity(
-                    title = savedFile.name,
+                    title = finalVideoFile.name,
                     category = DownloadCategory.VIDEO,
                     mimeType = "video/mp4",
-                    sizeBytes = savedFile.length(),
+                    sizeBytes = finalVideoFile.length(),
                     durationMillis = durationMs,
-                    localPath = savedFile.absolutePath,
+                    localPath = finalVideoFile.absolutePath,
                     contentUri = publishedUri,
                     isRecording = true
                 )
             )
-            savedName = savedFile.name
-        }
-
-        if (sysAudioFile != null && sysAudioFile.exists() && sysAudioFile.length() > 1024L) {
-            val publishedAudio = container.storageManager.publishToSystemMediaOrSaf(
-                sourceFile = sysAudioFile,
-                fileName = sysAudioFile.name,
-                mimeType = "audio/mp4",
-                category = DownloadCategory.MUSIC,
-                safTreeUriString = settings.defaultDirectoryUri
-            )
-            container.database.mediaDao().insert(
-                MediaItemEntity(
-                    title = sysAudioFile.name,
-                    category = DownloadCategory.MUSIC,
-                    mimeType = "audio/mp4",
-                    sizeBytes = sysAudioFile.length(),
-                    durationMillis = container.storageManager.probeMediaDurationMillis(sysAudioFile),
-                    localPath = sysAudioFile.absolutePath,
-                    contentUri = publishedAudio,
-                    isRecording = true
-                )
-            )
-        } else {
-            sysAudioFile?.delete()
+            savedName = finalVideoFile.name
         }
 
         _liveState.value = RecorderLiveState(
@@ -331,7 +331,11 @@ class ScreenRecordService : Service() {
             elapsedMillis = 0L,
             activeFileName = null,
             lastSavedFileName = savedName,
-            infoMessage = if (savedName != null) "Saved $savedName to Media Library" else null,
+            infoMessage = when {
+                savedName != null && muxedAudio -> "Saved $savedName (with synced audio) to Media Library"
+                savedName != null -> "Saved $savedName to Media Library"
+                else -> null
+            },
             errorMessage = null
         )
 
