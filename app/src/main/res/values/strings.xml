@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">DownloadX</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_downloads">Downloads</string>
+    <string name="nav_browser">Browser</string>
+    <string name="nav_recorder">Recorder</string>
+    <string name="nav_library">Library</string>
+    <string name="settings_title">Settings</string>
+    <string name="notif_channel_downloads">Download Progress</string>
+    <string name="notif_channel_downloads_desc">Active multi-connection and stream download progress</string>
+    <string name="notif_channel_recorder">Screen Recorder</string>
+    <string name="notif_channel_recorder_desc">Active MediaProjection screen and audio capture</string>
+</resources>

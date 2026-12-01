@@ -1,0 +1,6 @@
+{
+  "name": "DownloadX",
+  "description": "Futuristic native Android download manager with multi-connection HTTP/HTTPS engine, built-in WebView media browser, unencrypted stream downloader, MediaProjection screen recorder, and Media3 media library.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
