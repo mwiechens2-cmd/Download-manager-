@@ -123,8 +123,9 @@ fun BrowserScreen(
     }
 
     // Cleanup WebViews when tabs are closed
-    LaunchedEffect(state.tabs.map { it.id }) {
-        val validIds = state.tabs.map { it.id }.toSet()
+    val tabIds = remember(state.tabs) { state.tabs.map { it.id } }
+    LaunchedEffect(tabIds) {
+        val validIds = tabIds.toSet()
         val stale = webViews.keys.filter { it !in validIds }
         stale.forEach { id ->
             webViews.remove(id)?.destroy()
@@ -197,7 +198,7 @@ fun BrowserScreen(
 
                     IconButton(
                         onClick = { viewModel.toggleCurrentBookmark() },
-                        modifier = Modifier.sizeIn(minWidth = 40.dp, minHeight = 40.dp)
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                     ) {
                         Icon(
                             imageVector = if (state.isCurrentBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
@@ -214,7 +215,7 @@ fun BrowserScreen(
                         border = BorderStroke(1.dp, colors.cyanAccent.copy(alpha = 0.45f)),
                         onClick = { showTabsSheet = true },
                         modifier = Modifier
-                            .sizeIn(minWidth = 36.dp, minHeight = 36.dp)
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                             .testTag("browser_tabs_button")
                     ) {
                         Box(
@@ -229,10 +230,10 @@ fun BrowserScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(2.dp))
                     IconButton(
                         onClick = onOpenSettings,
-                        modifier = Modifier.sizeIn(minWidth = 40.dp, minHeight = 40.dp)
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Settings,
@@ -243,7 +244,7 @@ fun BrowserScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -253,8 +254,7 @@ fun BrowserScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
                             onClick = { activeWebView?.goBack() },
-                            enabled = state.activeTab.canGoBack,
-                            modifier = Modifier.size(38.dp)
+                            enabled = state.activeTab.canGoBack
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -265,8 +265,7 @@ fun BrowserScreen(
                         }
                         IconButton(
                             onClick = { activeWebView?.goForward() },
-                            enabled = state.activeTab.canGoForward,
-                            modifier = Modifier.size(38.dp)
+                            enabled = state.activeTab.canGoForward
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
@@ -276,8 +275,7 @@ fun BrowserScreen(
                             )
                         }
                         IconButton(
-                            onClick = { activeWebView?.reload() },
-                            modifier = Modifier.size(38.dp)
+                            onClick = { activeWebView?.reload() }
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
@@ -287,8 +285,7 @@ fun BrowserScreen(
                             )
                         }
                         IconButton(
-                            onClick = { showBookmarksSheet = true },
-                            modifier = Modifier.size(38.dp)
+                            onClick = { showBookmarksSheet = true }
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Bookmarks,
@@ -299,13 +296,14 @@ fun BrowserScreen(
                         }
                         IconButton(
                             onClick = {
-                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, state.activeTab.url)
+                                runCatching {
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, state.activeTab.url)
+                                    }
+                                    context.startActivity(Intent.createChooser(shareIntent, "Share link"))
                                 }
-                                context.startActivity(Intent.createChooser(shareIntent, "Share link"))
-                            },
-                            modifier = Modifier.size(38.dp)
+                            }
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Share,

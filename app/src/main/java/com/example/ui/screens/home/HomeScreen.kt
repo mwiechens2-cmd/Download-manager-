@@ -9,6 +9,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,7 +38,6 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.FloatingActionButton
@@ -56,25 +56,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
 import com.example.data.model.DownloadStatus
 import com.example.data.model.DownloadWithSegments
 import com.example.engine.Formatters
 import com.example.ui.components.AnimatedLinearTelemetryBar
+import com.example.ui.components.BotanicalGlowButton
+import com.example.ui.components.BotanicalLeafGlyph
 import com.example.ui.components.FuturisticTopBar
 import com.example.ui.components.GlassCard
 import com.example.ui.components.StatusPill
+import com.example.ui.components.fluidPressScale
 import com.example.ui.theme.LocalDownloadXColors
 import com.example.ui.theme.MonoTelemetryLarge
 import com.example.ui.theme.MonoTelemetryMedium
@@ -212,26 +217,16 @@ fun HomeScreen(
                                     )
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = colors.blueAccent,
-                                    modifier = Modifier
-                                        .sizeIn(minWidth = 52.dp, minHeight = 52.dp)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .testTag("home_quick_download_button"),
+                                BotanicalGlowButton(
+                                    text = "Fetch",
                                     onClick = {
                                         onOpenAddSheet(quickUrl)
                                         quickUrl = ""
-                                    }
-                                ) {
-                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(52.dp)) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ArrowDownward,
-                                            contentDescription = "Inspect and download URL",
-                                            tint = Color.White
-                                        )
-                                    }
-                                }
+                                    },
+                                    showLeafGlyph = true,
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                                    modifier = Modifier.testTag("home_quick_download_button")
+                                )
                             }
                         }
                     }
@@ -371,7 +366,7 @@ fun HomeScreen(
         // Floating Add-Download Button positioned above floating bottom navigation bar
         FloatingActionButton(
             onClick = { onOpenAddSheet("") },
-            containerColor = colors.cyanAccent,
+            containerColor = colors.botanicalEmerald,
             contentColor = Color.Black,
             shape = CircleShape,
             modifier = Modifier
@@ -380,6 +375,7 @@ fun HomeScreen(
                     end = 20.dp,
                     bottom = bottomContentPadding.calculateBottomPadding() + 18.dp
                 )
+                .fluidPressScale()
                 .testTag("home_add_download_fab")
         ) {
             Icon(
@@ -413,106 +409,133 @@ private fun HeroSpeedTelemetryCard(
         label = "wave_phase"
     )
 
-    GlassCard(highlighted = speedBytesPerSec > 0L, modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.Speed,
-                        contentDescription = null,
-                        tint = colors.cyanAccent,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "LIVE THROUGHPUT",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.textSecondary
-                    )
-                }
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = colors.blueAccent.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, colors.blueAccent.copy(alpha = 0.4f))
-                ) {
-                    Text(
-                        text = if (speedBytesPerSec > 0L) "ACCELERATING" else "STANDBY",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (speedBytesPerSec > 0L) colors.cyanAccent else colors.textSecondary,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    text = speedNum,
-                    style = MonoTelemetryLarge.copy(fontSize = MaterialTheme.typography.displayLarge.fontSize),
-                    color = colors.textPrimary
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = speedUnit,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colors.cyanAccent,
-                    modifier = Modifier.padding(bottom = 5.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Animated telemetry waveform
-            Canvas(
+    GlassCard(
+        highlighted = speedBytesPerSec > 0L,
+        botanicalAccent = true,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            // Blended Anime & Botanical HUD Artwork Backdrop
+            Image(
+                painter = painterResource(id = R.drawable.img_anime_botanical_banner_1796087084431),
+                contentDescription = "DownloadX cyber-botanical anime companion",
+                contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(34.dp)
-            ) {
-                val amp = if (speedBytesPerSec > 0L) size.height * 0.34f else size.height * 0.10f
-                val midY = size.height / 2f
-                val path = Path()
-                val steps = 48
-                for (i in 0..steps) {
-                    val x = (i.toFloat() / steps) * size.width
-                    val y = midY + sin((i * 0.35f) + phase) * amp
-                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    .matchParentSize()
+                    .clip(RoundedCornerShape(22.dp)),
+                alpha = 0.42f
+            )
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                colors.canvasBackground.copy(alpha = 0.94f),
+                                colors.canvasBackground.copy(alpha = 0.72f),
+                                colors.canvasBackground.copy(alpha = 0.35f)
+                            )
+                        )
+                    )
+            )
+
+            Column(modifier = Modifier.padding(18.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        BotanicalLeafGlyph(size = 18.dp)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "LIVE THROUGHPUT",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.botanicalEmerald
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = colors.botanicalEmerald.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, colors.botanicalEmerald.copy(alpha = 0.45f))
+                    ) {
+                        Text(
+                            text = if (speedBytesPerSec > 0L) "HYPERDRIVE" else "STANDBY",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (speedBytesPerSec > 0L) colors.botanicalEmerald else colors.textSecondary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
                 }
-                drawPath(
-                    path = path,
-                    brush = Brush.horizontalGradient(listOf(colors.blueAccent, colors.cyanAccent)),
-                    style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
-                )
-            }
 
-            Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                StatTile(
-                    icon = Icons.Rounded.Storage,
-                    label = "TOTAL DATA",
-                    value = Formatters.formatBytes(totalLifetimeBytes),
-                    modifier = Modifier.weight(1f)
-                )
-                StatTile(
-                    icon = Icons.Rounded.ArrowDownward,
-                    label = "ACTIVE",
-                    value = "$activeCount",
-                    modifier = Modifier.weight(0.7f)
-                )
-                StatTile(
-                    icon = Icons.Rounded.CheckCircle,
-                    label = "COMPLETED",
-                    value = "$completedCount${if (queuedCount > 0) " (+$queuedCount)" else ""}",
-                    modifier = Modifier.weight(0.9f)
-                )
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        text = speedNum,
+                        style = MonoTelemetryLarge.copy(fontSize = MaterialTheme.typography.displayLarge.fontSize),
+                        color = colors.textPrimary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = speedUnit,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = colors.botanicalEmerald,
+                        modifier = Modifier.padding(bottom = 5.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Animated telemetry waveform
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(32.dp)
+                ) {
+                    val amp = if (speedBytesPerSec > 0L) size.height * 0.34f else size.height * 0.10f
+                    val midY = size.height / 2f
+                    val path = Path()
+                    val steps = 48
+                    for (i in 0..steps) {
+                        val x = (i.toFloat() / steps) * size.width
+                        val y = midY + sin((i * 0.35f) + phase) * amp
+                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    }
+                    drawPath(
+                        path = path,
+                        brush = Brush.horizontalGradient(
+                            listOf(colors.botanicalEmerald, colors.cyanAccent, colors.blueAccent)
+                        ),
+                        style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    StatTile(
+                        icon = Icons.Rounded.Storage,
+                        label = "TOTAL DATA",
+                        value = Formatters.formatBytes(totalLifetimeBytes),
+                        modifier = Modifier.weight(1f)
+                    )
+                    StatTile(
+                        icon = Icons.Rounded.ArrowDownward,
+                        label = "ACTIVE",
+                        value = "$activeCount",
+                        modifier = Modifier.weight(0.7f)
+                    )
+                    StatTile(
+                        icon = Icons.Rounded.CheckCircle,
+                        label = "COMPLETED",
+                        value = "$completedCount${if (queuedCount > 0) " (+$queuedCount)" else ""}",
+                        modifier = Modifier.weight(0.9f)
+                    )
+                }
             }
         }
     }

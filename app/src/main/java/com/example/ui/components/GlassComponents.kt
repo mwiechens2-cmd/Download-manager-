@@ -5,7 +5,6 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -51,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -87,33 +87,38 @@ fun DownloadXBackground(
         modifier = modifier
             .fillMaxSize()
             .background(colors.canvasBackground)
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCircle(
-                brush = Brush.radialGradient(
+            .drawWithCache {
+                val topGlow = Brush.radialGradient(
                     colors = listOf(
                         colors.blueAccent.copy(alpha = 0.16f),
                         Color.Transparent
                     ),
-                    center = Offset(size.width * 0.85f, size.height * 0.08f),
+                    center = Offset(size.width * 0.86f, size.height * 0.08f),
                     radius = size.maxDimension * 0.55f
-                ),
-                radius = size.maxDimension * 0.55f,
-                center = Offset(size.width * 0.85f, size.height * 0.08f)
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
+                )
+                val midBotanicalGlow = Brush.radialGradient(
                     colors = listOf(
-                        colors.cyanAccent.copy(alpha = 0.10f),
+                        colors.botanicalEmerald.copy(alpha = 0.11f),
+                        colors.cyanAccent.copy(alpha = 0.05f),
                         Color.Transparent
                     ),
                     center = Offset(size.width * 0.12f, size.height * 0.62f),
-                    radius = size.maxDimension * 0.45f
-                ),
-                radius = size.maxDimension * 0.45f,
-                center = Offset(size.width * 0.12f, size.height * 0.62f)
-            )
-        }
+                    radius = size.maxDimension * 0.48f
+                )
+                onDrawBehind {
+                    drawCircle(
+                        brush = topGlow,
+                        radius = size.maxDimension * 0.55f,
+                        center = Offset(size.width * 0.86f, size.height * 0.08f)
+                    )
+                    drawCircle(
+                        brush = midBotanicalGlow,
+                        radius = size.maxDimension * 0.48f,
+                        center = Offset(size.width * 0.12f, size.height * 0.62f)
+                    )
+                }
+            }
+    ) {
         content()
     }
 }
@@ -122,24 +127,30 @@ fun DownloadXBackground(
 fun GlassCard(
     modifier: Modifier = Modifier,
     highlighted: Boolean = false,
+    botanicalAccent: Boolean = false,
     cornerRadius: Dp = 22.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val colors = LocalDownloadXColors.current
     val shape = RoundedCornerShape(cornerRadius)
-    val borderBrush = if (highlighted) {
-        Brush.linearGradient(
+    val borderBrush = when {
+        botanicalAccent -> Brush.linearGradient(
             listOf(
-                colors.cyanAccent.copy(alpha = 0.65f),
-                colors.blueAccent.copy(alpha = 0.40f)
+                colors.botanicalEmerald.copy(alpha = 0.65f),
+                colors.cyanAccent.copy(alpha = 0.45f)
             )
         )
-    } else {
-        Brush.linearGradient(
+        highlighted -> Brush.linearGradient(
+            listOf(
+                colors.cyanAccent.copy(alpha = 0.65f),
+                colors.blueAccent.copy(alpha = 0.45f)
+            )
+        )
+        else -> Brush.linearGradient(
             listOf(
                 Color.White.copy(alpha = 0.12f),
-                Color.White.copy(alpha = 0.03f)
+                colors.botanicalEmerald.copy(alpha = 0.08f)
             )
         )
     }
@@ -151,7 +162,7 @@ fun GlassCard(
         shape = shape,
         color = colors.glassSurface,
         tonalElevation = 4.dp,
-        shadowElevation = if (highlighted) 12.dp else 4.dp,
+        shadowElevation = if (highlighted || botanicalAccent) 12.dp else 4.dp,
         border = BorderStroke(1.dp, borderBrush)
     ) {
         Box(content = content)
@@ -193,6 +204,18 @@ fun FuturisticTopBar(
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.botanicalEmerald.copy(alpha = 0.14f))
+                    .border(1.dp, colors.botanicalEmerald.copy(alpha = 0.4f), RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                BotanicalLeafGlyph(size = 20.dp)
+            }
+            Spacer(modifier = Modifier.width(10.dp))
         }
 
         Column(modifier = Modifier.weight(1f)) {
@@ -207,7 +230,7 @@ fun FuturisticTopBar(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelMedium,
-                    color = colors.cyanAccent,
+                    color = colors.botanicalEmerald,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -217,8 +240,8 @@ fun FuturisticTopBar(
         if (activeSpeedBytesPerSec > 0L) {
             Surface(
                 shape = RoundedCornerShape(50),
-                color = colors.cyanAccent.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, colors.cyanAccent.copy(alpha = 0.4f)),
+                color = colors.botanicalEmerald.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, colors.botanicalEmerald.copy(alpha = 0.45f)),
                 modifier = Modifier.padding(end = 8.dp)
             ) {
                 Row(
@@ -229,13 +252,13 @@ fun FuturisticTopBar(
                         modifier = Modifier
                             .size(6.dp)
                             .clip(CircleShape)
-                            .background(colors.cyanAccent)
+                            .background(colors.botanicalEmerald)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = Formatters.formatSpeed(activeSpeedBytesPerSec),
                         style = MaterialTheme.typography.labelMedium,
-                        color = colors.cyanAccent
+                        color = colors.botanicalEmerald
                     )
                 }
             }
@@ -292,9 +315,9 @@ fun FloatingBottomNavBar(
                 width = 1.dp,
                 brush = Brush.horizontalGradient(
                     listOf(
-                        colors.blueAccent.copy(alpha = 0.35f),
-                        colors.cyanAccent.copy(alpha = 0.45f),
-                        colors.blueAccent.copy(alpha = 0.35f)
+                        colors.botanicalEmerald.copy(alpha = 0.40f),
+                        colors.cyanAccent.copy(alpha = 0.50f),
+                        colors.blueAccent.copy(alpha = 0.40f)
                     )
                 )
             )
@@ -310,7 +333,7 @@ fun FloatingBottomNavBar(
                     val isSelected = dest == selected
                     val pillColor by animateColorAsState(
                         targetValue = if (isSelected) {
-                            colors.blueAccent.copy(alpha = 0.24f)
+                            colors.botanicalEmerald.copy(alpha = 0.16f)
                         } else {
                             Color.Transparent
                         },
@@ -319,13 +342,13 @@ fun FloatingBottomNavBar(
                     val iconTint by animateColorAsState(
                         targetValue = when {
                             dest == PrimaryNavDestination.RECORDER && isRecording -> colors.crimsonStatus
-                            isSelected -> colors.cyanAccent
+                            isSelected -> colors.botanicalEmerald
                             else -> colors.textSecondary
                         },
                         label = "nav_icon_tint"
                     )
                     val indicatorWidth by animateDpAsState(
-                        targetValue = if (isSelected) 22.dp else 0.dp,
+                        targetValue = if (isSelected) 24.dp else 0.dp,
                         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                         label = "nav_indicator_width"
                     )
@@ -357,7 +380,7 @@ fun FloatingBottomNavBar(
                                         modifier = Modifier
                                             .size(8.dp)
                                             .clip(CircleShape)
-                                            .background(colors.cyanAccent)
+                                            .background(colors.botanicalEmerald)
                                     )
                                 } else if (dest == PrimaryNavDestination.RECORDER && isRecording) {
                                     Box(
@@ -384,7 +407,11 @@ fun FloatingBottomNavBar(
                                     .width(indicatorWidth)
                                     .height(2.dp)
                                     .clip(RoundedCornerShape(50))
-                                    .background(colors.cyanAccent)
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(colors.botanicalEmerald, colors.cyanAccent)
+                                        )
+                                    )
                             )
                         }
                     }
@@ -398,8 +425,8 @@ fun FloatingBottomNavBar(
 fun StatusPill(status: DownloadStatus, modifier: Modifier = Modifier) {
     val colors = LocalDownloadXColors.current
     val (label, accent) = when (status) {
-        DownloadStatus.DOWNLOADING -> "ACTIVE" to colors.cyanAccent
-        DownloadStatus.PROBING -> "PROBING" to colors.blueAccent
+        DownloadStatus.DOWNLOADING -> "ACTIVE" to colors.botanicalEmerald
+        DownloadStatus.PROBING -> "PROBING" to colors.cyanAccent
         DownloadStatus.MERGING -> "MERGING" to colors.violetStream
         DownloadStatus.QUEUED -> "QUEUED" to colors.blueAccent
         DownloadStatus.PAUSED -> "PAUSED" to colors.amberStatus

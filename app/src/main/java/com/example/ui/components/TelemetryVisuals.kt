@@ -81,7 +81,7 @@ fun AnimatedDownloadRing(
         DownloadStatus.PAUSED -> colors.amberStatus
         DownloadStatus.FAILED -> colors.crimsonStatus
         DownloadStatus.MERGING -> colors.violetStream
-        else -> colors.cyanAccent
+        else -> colors.botanicalEmerald
     }
 
     Box(
@@ -132,7 +132,7 @@ fun AnimatedDownloadRing(
                     brush = Brush.sweepGradient(
                         listOf(
                             colors.blueAccent,
-                            ringAccent,
+                            colors.botanicalEmerald,
                             colors.cyanAccent,
                             colors.blueAccent
                         )

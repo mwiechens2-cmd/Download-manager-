@@ -11,6 +11,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,12 +29,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -116,7 +120,6 @@ private fun DownloadXRootShell(
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route.orEmpty()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -156,12 +159,13 @@ private fun DownloadXRootShell(
     val libraryVm: LibraryViewModel = viewModel(factory = LibraryViewModel.Factory(container.repository))
     val settingsVm: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory(container.repository))
 
-    val isSettingsRoute = currentRoute.contains("SettingsRoute")
+    val currentDestination = backStackEntry?.destination
+    val isSettingsRoute = currentDestination?.hasRoute<SettingsRoute>() == true
     val selectedTab = when {
-        currentRoute.contains("DownloadsRoute") -> PrimaryNavDestination.DOWNLOADS
-        currentRoute.contains("BrowserRoute") -> PrimaryNavDestination.BROWSER
-        currentRoute.contains("RecorderRoute") -> PrimaryNavDestination.RECORDER
-        currentRoute.contains("LibraryRoute") -> PrimaryNavDestination.LIBRARY
+        currentDestination?.hasRoute<DownloadsRoute>() == true -> PrimaryNavDestination.DOWNLOADS
+        currentDestination?.hasRoute<BrowserRoute>() == true -> PrimaryNavDestination.BROWSER
+        currentDestination?.hasRoute<RecorderRoute>() == true -> PrimaryNavDestination.RECORDER
+        currentDestination?.hasRoute<LibraryRoute>() == true -> PrimaryNavDestination.LIBRARY
         else -> PrimaryNavDestination.HOME
     }
 
@@ -190,6 +194,10 @@ private fun DownloadXRootShell(
                 NavHost(
                     navController = navController,
                     startDestination = HomeRoute,
+                    enterTransition = { fadeIn(tween(180)) + scaleIn(initialScale = 0.985f, animationSpec = tween(180)) },
+                    exitTransition = { fadeOut(tween(150)) },
+                    popEnterTransition = { fadeIn(tween(180)) },
+                    popExitTransition = { fadeOut(tween(150)) },
                     modifier = Modifier.fillMaxSize()
                 ) {
                     composable<HomeRoute> {

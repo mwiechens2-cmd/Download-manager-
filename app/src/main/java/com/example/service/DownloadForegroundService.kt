@@ -43,6 +43,7 @@ class DownloadForegroundService : Service() {
 
         val container = (applicationContext as DownloadXApplication).container
         val notifManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        var lastNotifTimeMs = 0L
 
         serviceScope.launch {
             combine(
@@ -64,22 +65,24 @@ class DownloadForegroundService : Service() {
                     return@collect
                 }
 
-                val totalSpeed = active.sumOf { it.speedBytesPerSec }
-                val knownTotal = active.filter { it.totalBytes > 0L }.sumOf { it.totalBytes }
-                val knownDone = active.filter { it.totalBytes > 0L }.sumOf { it.downloadedBytes }
-                val progressPct = if (knownTotal > 0L) ((knownDone * 100L) / knownTotal).toInt().coerceIn(0, 100) else 0
-                val title = if (active.size == 1) {
-                    active.first().fileName
-                } else {
-                    "${active.size} active downloads • ${Formatters.formatSpeed(totalSpeed)}"
-                }
-                val sub = if (active.size == 1) {
-                    "${Formatters.formatSpeed(totalSpeed)} • ${Formatters.formatBytes(active.first().downloadedBytes)}"
-                } else {
-                    "$progressPct% overall"
-                }
+                val now = System.currentTimeMillis()
+                if (notificationsEnabled && now - lastNotifTimeMs >= 750L) {
+                    lastNotifTimeMs = now
+                    val totalSpeed = active.sumOf { it.speedBytesPerSec }
+                    val knownTotal = active.filter { it.totalBytes > 0L }.sumOf { it.totalBytes }
+                    val knownDone = active.filter { it.totalBytes > 0L }.sumOf { it.downloadedBytes }
+                    val progressPct = if (knownTotal > 0L) ((knownDone * 100L) / knownTotal).toInt().coerceIn(0, 100) else 0
+                    val title = if (active.size == 1) {
+                        active.first().fileName
+                    } else {
+                        "${active.size} active downloads • ${Formatters.formatSpeed(totalSpeed)}"
+                    }
+                    val sub = if (active.size == 1) {
+                        "${Formatters.formatSpeed(totalSpeed)} • ${Formatters.formatBytes(active.first().downloadedBytes)}"
+                    } else {
+                        "$progressPct% overall"
+                    }
 
-                if (notificationsEnabled) {
                     notifManager.notify(
                         NOTIFICATION_ID,
                         buildNotification("$title ($sub)", progressPct, 100, knownTotal <= 0L)

@@ -1,6 +1,5 @@
 package com.example.engine
 
-import android.util.Xml
 import com.example.data.model.DownloadKind
 import com.example.data.model.StreamManifestResult
 import com.example.data.model.StreamVariant
@@ -9,8 +8,11 @@ import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.xmlpull.v1.XmlPullParser
+import org.w3c.dom.Element
+import org.xml.sax.InputSource
 import java.io.StringReader
+import javax.xml.XMLConstants
+import javax.xml.parsers.DocumentBuilderFactory
 
 class StreamManifestParser(private val okHttpClient: OkHttpClient) {
 
@@ -114,9 +116,15 @@ class StreamManifestParser(private val okHttpClient: OkHttpClient) {
             )
         }
 
-        val parser = Xml.newPullParser()
-        parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
-        parser.setInput(StringReader(xmlText))
+        val factory = DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = false
+            runCatching { setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true) }
+            runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+            runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+            runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+            isExpandEntityReferences = false
+        }
+        val doc = factory.newDocumentBuilder().parse(InputSource(StringReader(xmlText)))
 
         val baseUrls = mutableListOf<String>()
         val segmentUrls = mutableListOf<String>()
@@ -128,53 +136,58 @@ class StreamManifestParser(private val okHttpClient: OkHttpClient) {
         var currentPeriodDurationSec = 0.0
         var representationId: String? = null
 
-        var eventType = parser.eventType
-        while (eventType != XmlPullParser.END_DOCUMENT) {
-            if (eventType == XmlPullParser.START_TAG) {
-                when (parser.name) {
-                    "MPD" -> {
-                        val dur = parser.getAttributeValue(null, "mediaPresentationDuration")
-                        currentPeriodDurationSec = parseIsoDurationSeconds(dur)
-                    }
-                    "Representation" -> {
-                        if (representationId == null) {
-                            representationId = parser.getAttributeValue(null, "id")
-                        }
-                    }
-                    "BaseURL" -> {
-                        val text = parser.nextText().trim()
-                        if (text.isNotEmpty()) {
-                            baseUrls += resolveRelativeUrl(baseUrl, text)
-                        }
-                    }
-                    "SegmentURL" -> {
-                        val media = parser.getAttributeValue(null, "media")
-                        if (!media.isNullOrBlank()) {
-                            segmentUrls += resolveRelativeUrl(baseUrl, media)
-                        }
-                    }
-                    "Initialization" -> {
-                        val src = parser.getAttributeValue(null, "sourceURL")
-                        if (!src.isNullOrBlank() && initUrl == null) {
-                            initUrl = resolveRelativeUrl(baseUrl, src)
-                        }
-                    }
-                    "SegmentTemplate" -> {
-                        if (mediaTemplate == null) {
-                            mediaTemplate = parser.getAttributeValue(null, "media")
-                            val initAttr = parser.getAttributeValue(null, "initialization")
-                            if (!initAttr.isNullOrBlank()) {
-                                val resolvedInit = initAttr.replace("\$RepresentationID\$", representationId.orEmpty())
-                                initUrl = resolveRelativeUrl(baseUrl, resolvedInit)
-                            }
-                            startNumber = parser.getAttributeValue(null, "startNumber")?.toIntOrNull() ?: 1
-                            durationAttr = parser.getAttributeValue(null, "duration")?.toLongOrNull() ?: 0L
-                            timescale = parser.getAttributeValue(null, "timescale")?.toLongOrNull() ?: 1L
-                        }
-                    }
-                }
+        val mpdNodes = doc.getElementsByTagName("MPD")
+        if (mpdNodes.length > 0) {
+            val mpdElem = mpdNodes.item(0) as? Element
+            currentPeriodDurationSec = parseIsoDurationSeconds(mpdElem?.getAttribute("mediaPresentationDuration"))
+        }
+
+        val repNodes = doc.getElementsByTagName("Representation")
+        if (repNodes.length > 0) {
+            val repElem = repNodes.item(0) as? Element
+            representationId = repElem?.getAttribute("id")?.takeIf { it.isNotBlank() }
+        }
+
+        val baseNodes = doc.getElementsByTagName("BaseURL")
+        for (i in 0 until baseNodes.length) {
+            val text = baseNodes.item(i)?.textContent?.trim().orEmpty()
+            if (text.isNotEmpty()) {
+                baseUrls += resolveRelativeUrl(baseUrl, text)
             }
-            eventType = parser.next()
+        }
+
+        val segNodes = doc.getElementsByTagName("SegmentURL")
+        for (i in 0 until segNodes.length) {
+            val elem = segNodes.item(i) as? Element ?: continue
+            val media = elem.getAttribute("media")
+            if (media.isNotBlank()) {
+                segmentUrls += resolveRelativeUrl(baseUrl, media)
+            }
+        }
+
+        val initNodes = doc.getElementsByTagName("Initialization")
+        if (initNodes.length > 0) {
+            val elem = initNodes.item(0) as? Element
+            val src = elem?.getAttribute("sourceURL").orEmpty()
+            if (src.isNotBlank()) {
+                initUrl = resolveRelativeUrl(baseUrl, src)
+            }
+        }
+
+        val templateNodes = doc.getElementsByTagName("SegmentTemplate")
+        if (templateNodes.length > 0) {
+            val elem = templateNodes.item(0) as? Element
+            if (elem != null) {
+                mediaTemplate = elem.getAttribute("media").takeIf { it.isNotBlank() }
+                val initAttr = elem.getAttribute("initialization")
+                if (initAttr.isNotBlank()) {
+                    val resolvedInit = initAttr.replace("\$RepresentationID\$", representationId.orEmpty())
+                    initUrl = resolveRelativeUrl(baseUrl, resolvedInit)
+                }
+                startNumber = elem.getAttribute("startNumber").toIntOrNull() ?: 1
+                durationAttr = elem.getAttribute("duration").toLongOrNull() ?: 0L
+                timescale = elem.getAttribute("timescale").toLongOrNull() ?: 1L
+            }
         }
 
         if (segmentUrls.isEmpty() && !mediaTemplate.isNullOrBlank() && durationAttr > 0L && currentPeriodDurationSec > 0.0) {

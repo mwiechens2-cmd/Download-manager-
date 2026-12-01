@@ -322,11 +322,22 @@ class SegmentedDownloadEngine(
             if (!response.isSuccessful && response.code != 206) {
                 throw IllegalStateException("HTTP ${response.code} on segment ${segment.segmentIndex}")
             }
+            if (supportsRanges && segment.segmentIndex > 0 && response.code != 206) {
+                throw IllegalStateException("Server ignored byte-range request (HTTP ${response.code})")
+            }
             val body = response.body ?: throw IllegalStateException("Empty response body")
             val input = body.byteStream()
-            val buffer = ByteArray(16 * 1024)
+            val buffer = ByteArray(64 * 1024)
 
             val appendMode = supportsRanges && response.code == 206 && partFile.exists()
+            if (!appendMode && partFile.exists()) {
+                val previousBytes = partFile.length()
+                if (previousBytes > 0L) {
+                    totalDownloadedCounter.addAndGet(-previousBytes)
+                }
+                segmentByteCursor.set(segment.startByte)
+            }
+
             RandomAccessFile(partFile, "rw").use { raf ->
                 if (appendMode) {
                     raf.seek((segmentByteCursor.get() - segment.startByte).coerceAtLeast(0L))
@@ -383,33 +394,40 @@ class SegmentedDownloadEngine(
         }
 
         val tempDir = storageManager.getTempDirectory(taskId)
-        downloadDao.deleteSegmentsForTask(taskId)
-
-        val segmentEntities = segUrls.mapIndexed { index, _ ->
-            DownloadSegmentEntity(
-                taskId = taskId,
-                segmentIndex = index,
-                startByte = index.toLong(),
-                endByte = index.toLong(),
-                currentByte = index.toLong(),
-                partFilePath = File(tempDir, "stream_$index.ts").absolutePath,
-                completed = false
-            )
+        val existingSegments = downloadDao.getSegmentsForTask(taskId)
+        val savedSegments = if (existingSegments.size == segUrls.size) {
+            existingSegments
+        } else {
+            downloadDao.deleteSegmentsForTask(taskId)
+            val created = segUrls.mapIndexed { index, _ ->
+                DownloadSegmentEntity(
+                    taskId = taskId,
+                    segmentIndex = index,
+                    startByte = index.toLong(),
+                    endByte = index.toLong(),
+                    currentByte = index.toLong(),
+                    partFilePath = File(tempDir, "stream_$index.ts").absolutePath,
+                    completed = false
+                )
+            }
+            downloadDao.insertSegments(created)
+            downloadDao.getSegmentsForTask(taskId)
         }
-        downloadDao.insertSegments(segmentEntities)
-        val savedSegments = downloadDao.getSegmentsForTask(taskId)
 
-        val totalBytesCounter = AtomicLong(0L)
-        val completedSegCounter = AtomicLong(0L)
+        val preCompletedSegments = savedSegments.filter { it.completed && File(it.partFilePath).exists() }
+        val preBytes = preCompletedSegments.sumOf { File(it.partFilePath).length() }
+        val totalBytesCounter = AtomicLong(preBytes)
+        val completedSegCounter = AtomicLong(preCompletedSegments.size.toLong())
         val updatedTask = initialTask.copy(
             connectionCount = settings.maxConnectionsPerDownload.coerceIn(1, 4),
-            totalBytes = -1L
+            totalBytes = -1L,
+            downloadedBytes = preBytes
         )
         downloadDao.updateTask(updatedTask)
 
         coroutineScope {
             val reporterJob = launch {
-                var lastBytes = 0L
+                var lastBytes = preBytes
                 var lastTime = System.currentTimeMillis()
                 while (isActive) {
                     delay(400L)
@@ -430,8 +448,9 @@ class SegmentedDownloadEngine(
             }
 
             try {
+                val pendingSegments = savedSegments.filterNot { it.completed && File(it.partFilePath).exists() }
                 val parallelism = settings.maxConnectionsPerDownload.coerceIn(1, 4)
-                savedSegments.chunked(parallelism).forEach { batch ->
+                pendingSegments.chunked(parallelism).forEach { batch ->
                     batch.map { seg ->
                         async(Dispatchers.IO) {
                             val segUrl = segUrls[seg.segmentIndex]
@@ -445,8 +464,8 @@ class SegmentedDownloadEngine(
                                     throw IllegalStateException("Stream segment ${seg.segmentIndex} HTTP ${resp.code}")
                                 }
                                 val body = resp.body ?: throw IllegalStateException("Empty stream segment")
-                                val buf = ByteArray(16 * 1024)
-                                FileOutputStream(outFile).use { fos ->
+                                val buf = ByteArray(64 * 1024)
+                                BufferedOutputStream(FileOutputStream(outFile), 64 * 1024).use { fos ->
                                     body.byteStream().use { input ->
                                         while (isActive) {
                                             val r = input.read(buf)
@@ -456,6 +475,7 @@ class SegmentedDownloadEngine(
                                             totalBytesCounter.addAndGet(r.toLong())
                                         }
                                     }
+                                    fos.flush()
                                 }
                             }
                             completedSegCounter.incrementAndGet()

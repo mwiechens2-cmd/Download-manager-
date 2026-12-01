@@ -89,4 +89,61 @@ class DownloadXCoreTests {
         limiter.acquire(512)
         assertTrue(true)
     }
+
+    @Test
+    fun `formatters normalize urls and validate http schemes`() {
+        assertEquals("https://example.com/file.mp4", Formatters.normalizeUrl("example.com/file.mp4"))
+        assertTrue(Formatters.isValidHttpUrl("https://example.com/stream.m3u8"))
+        assertFalse(Formatters.isValidHttpUrl("javascript:alert(1)"))
+    }
+
+    @Test
+    fun `stream parser detects dash drm and rejects encrypted manifests`() = runTest {
+        val parser = StreamManifestParser(OkHttpClient())
+        val dashMethod = StreamManifestParser::class.java.getDeclaredMethod(
+            "parseDash",
+            String::class.java,
+            String::class.java
+        )
+        dashMethod.isAccessible = true
+
+        val drmDash = dashMethod.invoke(
+            parser,
+            "https://example.com/vod/manifest.mpd",
+            """
+            <MPD mediaPresentationDuration="PT10S">
+              <Period>
+                <AdaptationSet>
+                  <ContentProtection schemeIdUri="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed"/>
+                  <Representation id="v1">
+                    <BaseURL>video.mp4</BaseURL>
+                  </Representation>
+                </AdaptationSet>
+              </Period>
+            </MPD>
+            """.trimIndent()
+        ) as StreamManifestResult
+        assertTrue(drmDash.isEncryptedOrDrm)
+
+        val clearDash = dashMethod.invoke(
+            parser,
+            "https://example.com/vod/manifest.mpd",
+            """
+            <MPD mediaPresentationDuration="PT10S">
+              <Period>
+                <AdaptationSet>
+                  <Representation id="1080p">
+                    <BaseURL>clear_1080p.mp4</BaseURL>
+                  </Representation>
+                </AdaptationSet>
+              </Period>
+            </MPD>
+            """.trimIndent()
+        ) as StreamManifestResult
+        assertFalse(clearDash.isEncryptedOrDrm)
+        assertEquals(
+            listOf("https://example.com/vod/clear_1080p.mp4"),
+            clearDash.segmentUrls
+        )
+    }
 }

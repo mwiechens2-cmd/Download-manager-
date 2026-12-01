@@ -11,15 +11,17 @@ val ElevatedSlate = Color(0xFF19243C)
 
 // Glassmorphic Overlays & Borders
 val GlassSurface = Color(0xC811192B)
-val GlassSurfaceStrong = Color(0xE6141E33)
+val GlassSurfaceStrong = Color(0xE8131D30)
 val GlassBorderSubtle = Color(0x1FFFFFFF)
-val GlassBorderCyan = Color(0x5500E5FF)
+val GlassBorderCyan = Color(0x6600E5FF)
 
-// Electric Blue & Cyan Accents
+// Electric Blue, Cyan & Botanical Emerald Accents
 val ElectricBlue = Color(0xFF2979FF)
 val ElectricBlueSoft = Color(0xFF5393FF)
 val LuminousCyan = Color(0xFF00E5FF)
 val DeepCyanGlow = Color(0xFF0091EA)
+val BotanicalEmerald = Color(0xFF10FF88)
+val BotanicalForestGlow = Color(0xFF00C853)
 
 // Semantic Status Colors
 val EmeraldActive = Color(0xFF00E676)

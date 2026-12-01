@@ -335,7 +335,8 @@ fun AddDownloadBottomSheet(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            Button(
+            BotanicalGlowButton(
+                text = if (delayMinutes == 0L) "Start Accelerated Download" else "Schedule Download (+${delayMinutes}m)",
                 onClick = {
                     val effectiveProbe = probeResult ?: run {
                         val norm = Formatters.normalizeUrl(urlText)
@@ -362,24 +363,8 @@ fun AddDownloadBottomSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
-                    .testTag("confirm_add_download_button"),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.blueAccent,
-                    contentColor = colors.textPrimary
-                )
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Download,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = if (delayMinutes == 0L) "Start Accelerated Download" else "Schedule Download (+${delayMinutes}m)",
-                    style = MaterialTheme.typography.titleMedium
-                )
-            }
+                    .testTag("confirm_add_download_button")
+            )
         }
     }
 }

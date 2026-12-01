@@ -1,9 +1,9 @@
 package com.example.engine
 
-import android.net.Uri
 import android.webkit.MimeTypeMap
 import com.example.data.model.DownloadCategory
 import com.example.data.model.DownloadKind
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.net.URLDecoder
 import java.util.Locale
 import kotlin.math.log10
@@ -75,8 +75,8 @@ object Formatters {
         if (!trimmed.startsWith("http://", true) && !trimmed.startsWith("https://", true)) {
             return false
         }
-        val uri = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return false
-        return !uri.host.isNullOrBlank()
+        val parsed = trimmed.toHttpUrlOrNull() ?: return false
+        return parsed.host.isNotBlank()
     }
 
     fun sanitizeFileName(rawName: String, fallbackExt: String? = null): String {

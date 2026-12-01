@@ -195,7 +195,11 @@ fun RecorderScreen(
             // Hero Recording Control Deck
             item("recorder_hero") {
                 val isRec = state.liveState.isRecording
-                GlassCard(highlighted = isRec, modifier = Modifier.fillMaxWidth()) {
+                GlassCard(
+                    highlighted = isRec,
+                    botanicalAccent = !isRec,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -203,21 +207,30 @@ fun RecorderScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(9.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isRec) colors.crimsonStatus else colors.cyanAccent)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (isRec) "CAPTURE IN PROGRESS" else "READY TO CAPTURE",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (isRec) colors.crimsonStatus else colors.cyanAccent
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                androidx.compose.foundation.Image(
+                                    painter = androidx.compose.ui.res.painterResource(
+                                        id = com.example.R.drawable.img_anime_recorder_pilot_1796087097590
+                                    ),
+                                    contentDescription = "Recorder pilot avatar",
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .border(1.dp, colors.botanicalEmerald.copy(alpha = 0.6f), CircleShape)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = if (isRec) "CAPTURE LIVE" else "PILOT STANDBY",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (isRec) colors.crimsonStatus else colors.botanicalEmerald
+                                )
+                            }
+                            com.example.ui.components.BotanicalLeafGlyph(size = 18.dp)
                         }
 
                         Spacer(modifier = Modifier.height(10.dp))

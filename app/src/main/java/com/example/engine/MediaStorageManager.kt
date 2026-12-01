@@ -10,6 +10,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
 import com.example.data.model.DownloadCategory
 import com.example.data.model.MediaItemEntity
@@ -17,7 +18,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
-import java.io.FileOutputStream
 
 class MediaStorageManager(private val context: Context) {
 
@@ -67,14 +67,14 @@ class MediaStorageManager(private val context: Context) {
         // 1. If user chose a custom SAF folder in Settings, copy there
         if (!safTreeUriString.isNullOrBlank()) {
             runCatching {
-                val treeUri = Uri.parse(safTreeUriString)
+                val treeUri = safTreeUriString.toUri()
                 val tree = DocumentFile.fromTreeUri(context, treeUri)
                 if (tree != null && tree.canWrite()) {
                     val created = tree.createFile(mimeType, fileName)
                     if (created != null) {
                         context.contentResolver.openOutputStream(created.uri)?.use { out ->
                             FileInputStream(sourceFile).use { input ->
-                                input.copyTo(out)
+                                input.copyTo(out, bufferSize = 64 * 1024)
                             }
                         }
                         return@withContext created.uri.toString()
@@ -109,7 +109,7 @@ class MediaStorageManager(private val context: Context) {
                 if (itemUri != null) {
                     resolver.openOutputStream(itemUri)?.use { out ->
                         FileInputStream(sourceFile).use { input ->
-                            input.copyTo(out)
+                            input.copyTo(out, bufferSize = 64 * 1024)
                         }
                     }
                     values.clear()
@@ -142,7 +142,7 @@ class MediaStorageManager(private val context: Context) {
                 file
             )
         }
-        return Uri.parse(item.contentUri ?: "")
+        return (item.contentUri ?: "").toUri()
     }
 
     fun buildShareIntent(item: MediaItemEntity): Intent {
@@ -182,7 +182,7 @@ class MediaStorageManager(private val context: Context) {
                 if (!src.exists()) return@withContext false
                 context.contentResolver.openOutputStream(destinationUri)?.use { out ->
                     FileInputStream(src).use { input ->
-                        input.copyTo(out)
+                        input.copyTo(out, bufferSize = 64 * 1024)
                     }
                 }
                 true
@@ -198,7 +198,7 @@ class MediaStorageManager(private val context: Context) {
                 val created = tree.createFile(item.mimeType, item.title) ?: return@withContext null
                 context.contentResolver.openOutputStream(created.uri)?.use { out ->
                     FileInputStream(src).use { input ->
-                        input.copyTo(out)
+                        input.copyTo(out, bufferSize = 64 * 1024)
                     }
                 }
                 item.copy(contentUri = created.uri.toString())
@@ -212,7 +212,7 @@ class MediaStorageManager(private val context: Context) {
         }
         item.contentUri?.let { uriStr ->
             runCatching {
-                context.contentResolver.delete(Uri.parse(uriStr), null, null)
+                context.contentResolver.delete(uriStr.toUri(), null, null)
             }
         }
     }

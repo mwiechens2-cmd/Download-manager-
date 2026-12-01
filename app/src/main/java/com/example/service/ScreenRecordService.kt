@@ -12,19 +12,13 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
-import android.media.AudioAttributes
-import android.media.AudioFormat
-import android.media.AudioPlaybackCaptureConfiguration
-import android.media.AudioRecord
-import android.media.MediaCodec
-import android.media.MediaCodecInfo
-import android.media.MediaFormat
-import android.media.MediaMuxer
 import android.media.MediaRecorder
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
@@ -41,6 +35,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -49,10 +44,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
-import java.nio.ByteBuffer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class RecorderLiveState(
     val isRecording: Boolean = false,
@@ -74,6 +69,7 @@ class ScreenRecordService : Service() {
     private var mediaRecorder: MediaRecorder? = null
     private var outputFile: File? = null
     private var systemAudioTempFile: File? = null
+    private val isStopping = AtomicBoolean(false)
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -128,7 +124,7 @@ class ScreenRecordService : Service() {
 
     private fun startForegroundWithType(audioSource: RecorderAudioSource) {
         val notif = buildNotification("Recording screen • 00:00")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val fgsType = if (audioSource == RecorderAudioSource.MICROPHONE ||
                 audioSource == RecorderAudioSource.MIC_AND_SYSTEM
             ) {
@@ -138,6 +134,8 @@ class ScreenRecordService : Service() {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
             }
             startForeground(NOTIFICATION_ID, notif, fgsType)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
         } else {
             startForeground(NOTIFICATION_ID, notif)
         }
@@ -151,6 +149,7 @@ class ScreenRecordService : Service() {
         resolution: RecorderResolution,
         fps: RecorderFps
     ) {
+        isStopping.set(false)
         try {
             val container = (applicationContext as DownloadXApplication).container
             val storage = container.storageManager
@@ -164,7 +163,8 @@ class ScreenRecordService : Service() {
             val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             val projection = projectionManager.getMediaProjection(resultCode, resultData)
             mediaProjection = projection
-            projection?.registerCallback(projectionCallback, null)
+            val mainHandler = Handler(Looper.getMainLooper())
+            projection?.registerCallback(projectionCallback, mainHandler)
 
             val (width, height, densityDpi) = resolveMetrics(resolution)
 
@@ -220,7 +220,7 @@ class ScreenRecordService : Service() {
                     "DownloadX_SysAudio_$stamp.m4a"
                 )
                 systemAudioTempFile = sysFile
-                startSystemAudioCapture(projection, sysFile)
+                systemAudioJob = SystemAudioCapturer.startCapture(scope, projection, sysFile)
                 infoMsg = "System audio capture active where permitted by source apps."
             } else if (audioSource == RecorderAudioSource.SYSTEM_AUDIO && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
                 infoMsg = "System audio capture requires Android 10+."
@@ -238,13 +238,18 @@ class ScreenRecordService : Service() {
             timerJob?.cancel()
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             timerJob = scope.launch {
+                var lastNotifSec = -1L
                 while (isActive) {
                     val elapsed = System.currentTimeMillis() - startTime
                     _liveState.value = _liveState.value.copy(elapsedMillis = elapsed)
-                    nm.notify(
-                        NOTIFICATION_ID,
-                        buildNotification("Recording • ${formatClock(elapsed)}")
-                    )
+                    val sec = elapsed / 1000L
+                    if (sec != lastNotifSec) {
+                        lastNotifSec = sec
+                        nm.notify(
+                            NOTIFICATION_ID,
+                            buildNotification("Recording • ${formatClock(elapsed)}")
+                        )
+                    }
                     delay(500L)
                 }
             }
@@ -258,96 +263,10 @@ class ScreenRecordService : Service() {
         }
     }
 
-    @SuppressLint("MissingPermission")
-    private fun startSystemAudioCapture(projection: MediaProjection, destM4a: File) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
-        systemAudioJob = scope.launch(Dispatchers.IO) {
-            runCatching {
-                val config = AudioPlaybackCaptureConfiguration.Builder(projection)
-                    .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
-                    .addMatchingUsage(AudioAttributes.USAGE_GAME)
-                    .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
-                    .build()
-
-                val sampleRate = 44_100
-                val channelConfig = AudioFormat.CHANNEL_IN_STEREO
-                val encoding = AudioFormat.ENCODING_PCM_16BIT
-                val minBuf = AudioRecord.getMinBufferSize(sampleRate, channelConfig, encoding)
-                    .coerceAtLeast(4096)
-
-                val audioRecord = AudioRecord.Builder()
-                    .setAudioFormat(
-                        AudioFormat.Builder()
-                            .setEncoding(encoding)
-                            .setSampleRate(sampleRate)
-                            .setChannelMask(channelConfig)
-                            .build()
-                    )
-                    .setBufferSizeInBytes(minBuf * 2)
-                    .setAudioPlaybackCaptureConfig(config)
-                    .build()
-
-                val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, 2).apply {
-                    setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
-                    setInteger(MediaFormat.KEY_BIT_RATE, 128_000)
-                    setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, minBuf)
-                }
-                val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
-                codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                codec.start()
-
-                val muxer = MediaMuxer(destM4a.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-                var trackIndex = -1
-                var muxerStarted = false
-                val pcmBuffer = ByteArray(minBuf)
-                val info = MediaCodec.BufferInfo()
-                var ptsUs = 0L
-
-                audioRecord.startRecording()
-                try {
-                    while (isActive) {
-                        val read = audioRecord.read(pcmBuffer, 0, pcmBuffer.size)
-                        if (read > 0) {
-                            val inIdx = codec.dequeueInputBuffer(10_000)
-                            if (inIdx >= 0) {
-                                val inBuf: ByteBuffer? = codec.getInputBuffer(inIdx)
-                                inBuf?.clear()
-                                inBuf?.put(pcmBuffer, 0, read)
-                                codec.queueInputBuffer(inIdx, 0, read, ptsUs, 0)
-                                ptsUs += (read.toLong() * 1_000_000L) / (sampleRate * 4L)
-                            }
-                        }
-                        var outIdx = codec.dequeueOutputBuffer(info, 0)
-                        while (outIdx >= 0) {
-                            val outBuf = codec.getOutputBuffer(outIdx)
-                            if (outBuf != null && info.size > 0 && (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
-                                if (!muxerStarted) {
-                                    trackIndex = muxer.addTrack(codec.outputFormat)
-                                    muxer.start()
-                                    muxerStarted = true
-                                }
-                                outBuf.position(info.offset)
-                                outBuf.limit(info.offset + info.size)
-                                muxer.writeSampleData(trackIndex, outBuf, info)
-                            }
-                            codec.releaseOutputBuffer(outIdx, false)
-                            outIdx = codec.dequeueOutputBuffer(info, 0)
-                        }
-                    }
-                } finally {
-                    runCatching { audioRecord.stop() }
-                    runCatching { audioRecord.release() }
-                    runCatching { codec.stop(); codec.release() }
-                    if (muxerStarted) runCatching { muxer.stop() }
-                    runCatching { muxer.release() }
-                }
-            }
-        }
-    }
-
     private suspend fun stopRecordingInternal() {
+        if (!isStopping.compareAndSet(false, true)) return
         timerJob?.cancel()
-        systemAudioJob?.cancel()
+        systemAudioJob?.cancelAndJoin()
         cleanupRecorderResources()
 
         val savedFile = outputFile
@@ -434,17 +353,32 @@ class ScreenRecordService : Service() {
 
     private fun resolveMetrics(preset: RecorderResolution): Triple<Int, Int, Int> {
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val dm = DisplayMetrics()
-        @Suppress("DEPRECATION")
-        wm.defaultDisplay.getRealMetrics(dm)
-        val density = dm.densityDpi.coerceAtLeast(160)
+        val density = resources.displayMetrics.densityDpi.coerceAtLeast(160)
+        val rawWidth: Int
+        val rawHeight: Int
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = wm.currentWindowMetrics.bounds
+            rawWidth = bounds.width()
+            rawHeight = bounds.height()
+        } else {
+            val dm = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay.getRealMetrics(dm)
+            rawWidth = dm.widthPixels
+            rawHeight = dm.heightPixels
+        }
+        val isLandscape = rawWidth > rawHeight
         return when (preset) {
-            RecorderResolution.HD_720 -> Triple(720, 1280, density)
-            RecorderResolution.FHD_1080 -> Triple(1080, 1920, density)
+            RecorderResolution.HD_720 -> {
+                if (isLandscape) Triple(1280, 720, density) else Triple(720, 1280, density)
+            }
+            RecorderResolution.FHD_1080 -> {
+                if (isLandscape) Triple(1920, 1080, density) else Triple(1080, 1920, density)
+            }
             RecorderResolution.NATIVE -> {
-                val w = (dm.widthPixels / 2) * 2
-                val h = (dm.heightPixels / 2) * 2
-                Triple(w.coerceAtLeast(480), h.coerceAtLeast(640), density)
+                val w = (rawWidth / 2) * 2
+                val h = (rawHeight / 2) * 2
+                Triple(w.coerceAtLeast(480), h.coerceAtLeast(480), density)
             }
         }
     }
